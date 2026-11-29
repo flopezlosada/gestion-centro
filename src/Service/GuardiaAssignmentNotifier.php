@@ -68,8 +68,9 @@ final class GuardiaAssignmentNotifier implements ResetInterface
 
     /**
      * Notifica al profesor asignado a una guardia. No hace nada si la línea no tiene guardia asignada
-     * (una asignación borrada no genera aviso) ni si el tramo ya terminó (ver la clase). El cuerpo resume
-     * qué grupo/aula cubre y a quién sustituye, y cierra con el recordatorio de RAICES ({@see self::RAICES_REMINDER}).
+     * (una asignación borrada no genera aviso) ni si el tramo ya terminó (ver la clase). Título y cuerpo
+     * dicen el día y la hora; el cuerpo resume además qué grupo/aula cubre y a quién sustituye, y cierra
+     * con el recordatorio de RAICES ({@see self::RAICES_REMINDER}).
      *
      * @param GuardiaCover $cover the cover just assigned (already flushed)
      */
@@ -80,12 +81,13 @@ final class GuardiaAssignmentNotifier implements ResetInterface
             return;
         }
 
-        $title = sprintf('Nueva guardia: %s', $cover->getDate()->format('d/m/Y'));
+        $when = $this->when($cover);
+        $title = sprintf('Nueva guardia: %s', $when);
         // Decir SI LLEVA TAREA cambia cuándo se puede resolver: sabiéndolo, quien cubre coge una del banco
         // la noche anterior desde el sofá; sin saberlo, se entera a las 8:20 delante del grupo.
         $body = sprintf(
             'Te han asignado una guardia el %s para cubrir a %s. %s',
-            $cover->getDate()->format('d/m/Y'),
+            $when,
             self::whatIsCovered($cover),
             $cover->hasTask()
                 ? 'El grupo tiene tarea.'
@@ -136,10 +138,10 @@ final class GuardiaAssignmentNotifier implements ResetInterface
             return;
         }
 
-        $day = $cover->getDate()->format('d/m/Y');
-        $body = sprintf('%s la guardia del %s que ibas a cubrir (%s): ya no tienes que hacerla.', $what, $day, self::whatIsCovered($cover));
+        $when = $this->when($cover);
+        $body = sprintf('%s la guardia del %s que ibas a cubrir (%s): ya no tienes que hacerla.', $what, $when, self::whatIsCovered($cover));
 
-        $this->dispatcher->dispatch($previous, 'guardia.relieved', sprintf('Ya no tienes la guardia del %s', $day), $body);
+        $this->dispatcher->dispatch($previous, 'guardia.relieved', sprintf('Ya no tienes la guardia del %s', $when), $body);
     }
 
     /**
@@ -153,10 +155,41 @@ final class GuardiaAssignmentNotifier implements ResetInterface
      */
     private function isOver(GuardiaCover $cover): bool
     {
-        $endsAt = $this->slotTimes($cover->getDate())[$cover->getSlotIndex()]['endsAt'] ?? null;
+        $endsAt = $this->slotTimeOf($cover)['endsAt'] ?? null;
         $end = null !== $endsAt ? CalendarDate::at($cover->getDate(), $endsAt) : $cover->getDate()->setTime(23, 59, 59);
 
         return $this->clock->now() > $end;
+    }
+
+    /**
+     * El día y la hora de la guardia tal como los lee quien la cubre: con dos guardias el mismo día, la
+     * fecha sola no dice a cuál de las dos ir. Se da la hora del reloj, como el recordatorio de la víspera
+     * ({@see GuardiaDutyReminder}); si el horario no conoce el tramo, se cae al ordinal.
+     *
+     * @param GuardiaCover $cover the cover
+     *
+     * @return string e.g. "10/03/2026 de 09:20 a 10:15", or "10/03/2026 a 2.ª hora" when the timetable lacks that period
+     */
+    private function when(GuardiaCover $cover): string
+    {
+        $times = $this->slotTimeOf($cover);
+        $period = null !== $times
+            ? sprintf('de %s a %s', $times['startsAt']->format('H:i'), $times['endsAt']->format('H:i'))
+            : sprintf('a %d.ª hora', $cover->getSlotIndex() + 1);
+
+        return sprintf('%s %s', $cover->getDate()->format('d/m/Y'), $period);
+    }
+
+    /**
+     * Las horas del tramo de una guardia, según el horario del curso al que pertenece su día.
+     *
+     * @param GuardiaCover $cover the cover
+     *
+     * @return array{startsAt: \DateTimeImmutable, endsAt: \DateTimeImmutable}|null null when the timetable lacks that period
+     */
+    private function slotTimeOf(GuardiaCover $cover): ?array
+    {
+        return $this->slotTimes($cover->getDate())[$cover->getSlotIndex()] ?? null;
     }
 
     /**
