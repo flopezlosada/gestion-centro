@@ -136,6 +136,31 @@ final class GuardiaAssignmentNotifierTest extends KernelTestCase
         self::assertStringContainsString('2ºB', (string) $notice->getBody(), 'y dice qué grupo cubre');
     }
 
+    public function testTheNoticeSaysTheTimeOfTheGuardia(): void
+    {
+        // Con dos guardias el mismo día, la fecha sola no dice a cuál ir. El título es lo que se ve en la
+        // notificación del móvil, así que la hora va también ahí, no solo en el cuerpo.
+        self::mockTime('2026-03-09 18:00');
+        $guardia = $this->user('guardia@centro.test');
+        $this->notifier->notifyAssigned($this->cover($guardia));
+
+        $notice = $this->notifications->findRecentFor($guardia)[0] ?? null;
+        self::assertNotNull($notice);
+        self::assertSame('Nueva guardia: 10/03/2026 de 09:20 a 10:15', $notice->getTitle());
+        self::assertStringStartsWith('Te han asignado una guardia el 10/03/2026 de 09:20 a 10:15 para cubrir a Ausente', (string) $notice->getBody());
+    }
+
+    public function testAPeriodMissingFromTheTimetableIsNamedByItsOrdinal(): void
+    {
+        self::mockTime('2026-03-09 18:00');
+        $guardia = $this->user('guardia@centro.test');
+        $this->notifier->notifyAssigned($this->cover($guardia, slot: 7));
+
+        $notice = $this->notifications->findRecentFor($guardia)[0] ?? null;
+        self::assertNotNull($notice);
+        self::assertSame('Nueva guardia: 10/03/2026 a 8.ª hora', $notice->getTitle());
+    }
+
     public function testAnUnassignedCoverNotifiesNobody(): void
     {
         // Quitar la asignación no es "avisar a nadie": sin destinatario no hay aviso que mandar.
@@ -215,5 +240,6 @@ final class GuardiaAssignmentNotifierTest extends KernelTestCase
         $notice = $this->notifications->findRecentFor($previous)[0] ?? null;
         self::assertNotNull($notice);
         self::assertSame('guardia.relieved', $notice->getKind());
+        self::assertSame('Ya no tienes la guardia del 10/03/2026 de 09:20 a 10:15', $notice->getTitle(), 'dice cuál de las del día');
     }
 }
