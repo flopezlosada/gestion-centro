@@ -6196,6 +6196,7 @@ details.lesson-edit > .lesson-form { padding: 20px 22px 22px; }
 .bcell--fixed { background: var(--review-weak); border-color: var(--review-weak); color: var(--review-text); }
 .bcell--class { background: repeating-linear-gradient(135deg, var(--surface-sunken) 0 6px, var(--separator) 6px 12px); color: var(--text-muted); }
 .bcell form { position: absolute; right: 6px; bottom: 4px; margin: 0; }
+.bcell__act--edit { position: absolute; left: 6px; bottom: 4px; color: var(--success-text); }
 .bcell__act { padding: 0; border: 0; background: none; color: var(--danger-text); font: inherit; font-size: 10.5px; text-decoration: underline; cursor: pointer; }
 
 .bweek { border-collapse: separate; border-spacing: 3px; min-width: 980px; padding: 10px 12px 14px; }
@@ -6252,6 +6253,8 @@ button.wcell { cursor: pointer; }
 .booking-mine__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .booking-mine__when { min-width: 150px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--success-text); text-decoration: none; }
 .booking-mine__row .muted { font-size: 13px; }
+.booking-mine__row .btn { margin-left: auto; }
+.booking-mine__row .btn + form { margin-left: 0; }
 .booking-mine__row form { margin-left: auto; }
 
 /* Móvil: cada cosa es una tarjeta con sus horas en píldoras. Sin vista de semana (no cabe): su pestaña se

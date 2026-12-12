@@ -200,6 +200,22 @@ class Booking implements Auditable
         return $this;
     }
 
+    /**
+     * Moves the booking to another day or period, keeping the thing booked. The only way to change WHEN:
+     * the resource key, and with it the clash guarantee, stays tied to the thing, and the day is anchored
+     * to midnight exactly as when it was made.
+     *
+     * @param \DateTimeImmutable $date      the new day
+     * @param int                $slotIndex the new period, 0-based
+     */
+    public function moveTo(\DateTimeImmutable $date, int $slotIndex): static
+    {
+        $this->date = $date->setTime(0, 0);
+        $this->slotIndex = $slotIndex;
+
+        return $this;
+    }
+
     public function getGroupName(): ?string
     {
         return $this->groupName;

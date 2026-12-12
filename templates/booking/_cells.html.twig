@@ -31,9 +31,12 @@
                 <span class="bcell__main">{{ c.state == 'mine' ? 'Tuyo' : b.holderName }}</span>
                 <span class="bcell__sub">{{ detail }}</span>
             {% endif %}
-            {#- Lo tuyo se anula en «Tus reservas». Aquí solo lo que no sale allí: liberar un día de una fija
-                (su titular o su jefatura) o anular lo de otra persona siendo admin. -#}
-            {% if c.state != 'mine' and (b.mayBeReleasedBy(app.user) or is_granted('ROLE_ADMIN')) %}
+            {#- Anular: lo tuyo, liberar un día de una fija (su titular o su jefatura) o lo de otra persona
+                siendo admin. Editar: solo lo tuyo y puntual, y solo si no ha pasado. -#}
+            {% if c.state == 'mine' and b.date >= date('today') %}
+                <a class="bcell__act bcell__act--edit" href="{{ path('booking_edit', { id: b.id }) }}">Editar</a>
+            {% endif %}
+            {% if b.mayBeReleasedBy(app.user) or is_granted('ROLE_ADMIN') %}
                 <form method="post" action="{{ path('booking_delete', { id: b.id }) }}" data-confirm="{{ b.series ? '¿Liberar este día? La reserva fija sigue el resto de semanas.' : '¿Anular esta reserva?' }}">
                     <input type="hidden" name="_token" value="{{ csrf_token('booking_delete' ~ b.id) }}">
                     <button type="submit" class="bcell__act">{{ b.series ? 'Liberar este día' : 'Anular' }}</button>
@@ -66,7 +69,7 @@
         }[c.state] %}
         {% set more = {
             class: 'Hay clase en este espacio a esa hora. Sale del horario.',
-            mine: (b ? 'Para: ' ~ (b.groupName ?: b.purpose) : '') ~ '. Puedes anularlo en «Tus reservas».',
+            mine: (b ? 'Para: ' ~ (b.groupName ?: b.purpose) : '') ~ '. Puedes editarlo o anularlo en «Tus reservas».',
             fixed: (b ? b.purpose : '') ~ '. Se repite cada semana; su titular puede liberar un día suelto.',
             booked: (b ? 'Para ' ~ b.purpose ~ (b.groupName ? ' (' ~ b.groupName ~ ')') : '') ~ '. Si lo necesitas, habla con esa persona.',
         }[c.state] %}
