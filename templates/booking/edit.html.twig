@@ -1,0 +1,46 @@
+{% extends 'app_shell.html.twig' %}
+
+{% block title %}Editar reserva · {{ app_organization_name }}{% endblock %}
+{% block breadcrumb %}<a href="{{ path('app_homepage') }}">Inicio</a><span class="sep">/</span><a href="{{ path('booking_index', { fecha: booking.date|date('Y-m-d', false) }) }}">Reservas</a><span class="sep">/</span>Editar{% endblock %}
+
+{% block body %}
+    <div class="page-head">
+        <div>
+            <p class="eyebrow">Espacios y material</p>
+            <h1>Editar reserva</h1>
+            <p class="lead">{{ booking.resourceName }}. Cambia el día, la hora, el motivo o el grupo. Si quieres otra cosa, anula esta reserva y haz una nueva.</p>
+        </div>
+    </div>
+
+    <form method="post" action="{{ path('booking_edit', { id: booking.id }) }}" class="card form-card">
+        <input type="hidden" name="_token" value="{{ csrf_token('booking_edit' ~ booking.id) }}">
+        <div class="form-row">
+            <label for="fecha">Día</label>
+            <input type="date" id="fecha" name="fecha" value="{{ booking.date|date('Y-m-d', false) }}" min="{{ today|date('Y-m-d', false) }}" required>
+        </div>
+        <div class="form-row">
+            <label for="tramo">Hora</label>
+            <select id="tramo" name="tramo" required>
+                {% for slot in slotIds %}
+                    <option value="{{ slot }}"{{ slot == booking.slotIndex ? ' selected' }}>{{ loop.index }}ª{% if slotTimes[slot] is defined %} · {{ slotTimes[slot].startsAt|date('H:i', false) }}–{{ slotTimes[slot].endsAt|date('H:i', false) }}{% endif %}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="form-row">
+            <label for="motivo">Para qué</label>
+            <input type="text" id="motivo" name="motivo" maxlength="200" required value="{{ booking.purpose }}">
+        </div>
+        {% if groupNames is not empty %}
+            <div class="form-row">
+                <label for="grupos">Grupo <span class="muted">(opcional)</span></label>
+                <select id="grupos" name="grupos[]" multiple>
+                    {% for g in groupNames %}<option value="{{ g }}"{{ g in chosenGroups ? ' selected' }}>{{ g }}</option>{% endfor %}
+                </select>
+            </div>
+        {% endif %}
+        <div class="form-actions">
+            <a class="btn secondary" href="{{ path('booking_index', { fecha: booking.date|date('Y-m-d', false) }) }}">Cancelar</a>
+            <button type="submit" class="btn">Guardar</button>
+        </div>
+    </form>
+{% endblock %}

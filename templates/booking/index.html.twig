@@ -19,6 +19,8 @@
 
     {{ include('booking/_tabs.html.twig', { active: 'dia' }) }}
 
+    {{ include('booking/_mine.html.twig') }}
+
     {% if not hasCatalogue %}
         <div class="card">
             {% set puedeEspacios = is_granted(constant('App\\Security\\Voter\\AreaVoter::WRITE'), constant('App\\Enum\\Area::ESPACIOS')) %}
@@ -68,7 +70,6 @@
         {% endif %}
     {% endif %}
 
-    {{ include('booking/_mine.html.twig') }}
 
     <script src="{{ asset_ver('/js/booking-grid.js') }}"></script>
 {% endblock %}

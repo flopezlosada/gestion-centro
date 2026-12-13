@@ -200,6 +200,22 @@ class Booking implements Auditable
         return $this;
     }
 
+    /**
+     * Moves the booking to another day or period, keeping the thing booked. The only way to change WHEN:
+     * the resource key, and with it the clash guarantee, stays tied to the thing, and the day is anchored
+     * to midnight exactly as when it was made.
+     *
+     * @param \DateTimeImmutable $date      the new day
+     * @param int                $slotIndex the new period, 0-based
+     */
+    public function moveTo(\DateTimeImmutable $date, int $slotIndex): static
+    {
+        $this->date = $date->setTime(0, 0);
+        $this->slotIndex = $slotIndex;
+
+        return $this;
+    }
+
     public function getGroupName(): ?string
     {
         return $this->groupName;
@@ -251,6 +267,26 @@ class Booking implements Auditable
     public function mayBeReleasedBy(User $user): bool
     {
         return null !== $this->series ? $this->series->mayBeReleasedBy($user) : $this->isOwnedBy($user);
+    }
+
+    /**
+     * Whether the given person may cancel this booking today. A day that has already passed is history: only
+     * an admin may erase it. For everything else, an admin may cancel any booking and anyone else only the
+     * ones {@see mayBeReleasedBy()} allows.
+     *
+     * @param User               $user    the person asking
+     * @param bool               $isAdmin whether they are an admin
+     * @param \DateTimeInterface $today   the current day
+     *
+     * @return bool true when they may
+     */
+    public function mayBeCancelledBy(User $user, bool $isAdmin, \DateTimeInterface $today): bool
+    {
+        if ($isAdmin) {
+            return true;
+        }
+
+        return $this->date >= $today && $this->mayBeReleasedBy($user);
     }
 
     /**

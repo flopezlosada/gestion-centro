@@ -654,6 +654,231 @@ final class BookingTest extends WebTestCase
     }
 
     /**
+     * Un día pasado es historia: quien reservó ya no ve Anular y el POST a mano da 403 con el motivo
+     * verdadero; un admin sí la ve y la anula.
+     */
+    public function testOnlyAnAdminCancelsABookingOfAPastDay(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $adminRole = (new Role())->setCode('direction')->setName('Dirección')->setAdmin(true);
+        $this->em->persist($adminRole);
+        $admin = $this->user('director@centro.test')->addAssignedRole($adminRole);
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $yesterday = (new \DateTimeImmutable('yesterday'))->format('Y-m-d');
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable($yesterday), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+        $id = (int) $booking->getId();
+
+        $this->client->loginUser($owner);
+        $this->client->request('GET', '/reservas?fecha='.$yesterday);
+        self::assertSelectorNotExists('form[action$="/anular"]', 'lo pasado no se anula desde la rejilla');
+        $this->client->request('POST', '/reservas/'.$id.'/anular', ['_token' => 'malo']);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/reservas?fecha='.$yesterday);
+        $token = (string) $crawler->filter('form[action$="/anular"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/anular', ['_token' => $token]);
+        self::assertResponseRedirects();
+
+        $this->em->clear();
+        self::assertNull($this->em->getRepository(Booking::class)->find($id));
+    }
+
+    /**
+     * «Mías» solo sale si hay una reserva suya en los días a la vista (pasadas incluidas) y deja solo esas
+     * filas; sin ninguna, el filtro pedido a mano cae a «Todo».
+     */
+    public function testTheMineChipFollowsTheDaysOnScreen(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->material('Cámara');
+        $this->em->flush();
+        $day = self::futureDay();
+        $this->em->persist(Booking::forMaterial($owner, $radio, new \DateTimeImmutable($day), 2, 'Podcast'));
+        $this->em->flush();
+
+        $this->client->loginUser($owner);
+        $this->client->request('GET', '/reservas?fecha='.$day.'&tipo=mias');
+        self::assertSelectorExists('.booking-chips a.is-active:contains("Mías")');
+        self::assertSelectorTextContains('body', 'Radio');
+        self::assertSelectorTextNotContains('table.bgrid', 'Cámara');
+
+        $other = (new \DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
+        $this->client->request('GET', '/reservas?fecha='.$other.'&tipo=mias');
+        self::assertSelectorNotExists('.booking-chips a:contains("Mías")', 'sin reservas ese día no hay chip');
+        self::assertSelectorExists('.booking-chips a.is-active:contains("Todo")');
+    }
+
+    /** Quien reservó puede mover su reserva a otra hora: la misma fila cambia, no se crea otra. */
+    public function testTheOwnerMovesTheirBookingToAnotherHour(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+        $id = (int) $booking->getId();
+
+        $this->client->loginUser($owner);
+        $crawler = $this->client->request('GET', '/reservas/'.$id.'/editar');
+        self::assertResponseIsSuccessful();
+        $token = (string) $crawler->filter('form[action$="/editar"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/editar', ['_token' => $token, 'fecha' => self::futureDay(), 'tramo' => '4', 'motivo' => 'Podcast de 4º']);
+        self::assertResponseRedirects();
+
+        $this->em->clear();
+        $all = $this->em->getRepository(Booking::class)->findAll();
+        self::assertCount(1, $all);
+        self::assertSame(4, $all[0]->getSlotIndex());
+        self::assertSame('Podcast de 4º', $all[0]->getPurpose());
+    }
+
+    /** Mover a una hora ya cogida se rechaza y la reserva se queda donde estaba. */
+    public function testMovingOntoATakenHourIsRefusedAndKeepsTheBooking(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $other = $this->user('otra@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $mine = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast');
+        $theirs = Booking::forMaterial($other, $radio, new \DateTimeImmutable(self::futureDay()), 3, 'Otra cosa');
+        $this->em->persist($mine);
+        $this->em->persist($theirs);
+        $this->em->flush();
+        $id = (int) $mine->getId();
+
+        $this->client->loginUser($owner);
+        $crawler = $this->client->request('GET', '/reservas/'.$id.'/editar');
+        $token = (string) $crawler->filter('form[action$="/editar"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/editar', ['_token' => $token, 'fecha' => self::futureDay(), 'tramo' => '3', 'motivo' => 'Podcast']);
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.flash.error', 'otra persona');
+
+        $this->em->clear();
+        self::assertSame(2, $this->em->getRepository(Booking::class)->find($id)->getSlotIndex());
+    }
+
+    /** Dejar la reserva donde está (solo cambiando el motivo) es válido: no choca consigo misma. */
+    public function testEditingOnlyThePurposeDoesNotClashWithItself(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+        $id = (int) $booking->getId();
+
+        $this->client->loginUser($owner);
+        $crawler = $this->client->request('GET', '/reservas/'.$id.'/editar');
+        $token = (string) $crawler->filter('form[action$="/editar"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/editar', ['_token' => $token, 'fecha' => self::futureDay(), 'tramo' => '2', 'motivo' => 'Grabación']);
+
+        $this->em->clear();
+        self::assertSame('Grabación', $this->em->getRepository(Booking::class)->find($id)->getPurpose());
+    }
+
+    /** Corregir otra cosa no borra los grupos de la reserva, ni siquiera los que el horario ya no enseña. */
+    public function testEditingKeepsTheGroupsEvenWhenTheTimetableNoLongerHasThem(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast')->setGroupNames(['E9Z']);
+        $this->em->persist($booking);
+        $this->em->flush();
+        $id = (int) $booking->getId();
+
+        $this->client->loginUser($owner);
+        $crawler = $this->client->request('GET', '/reservas/'.$id.'/editar');
+        self::assertCount(1, $crawler->filter('select[name="grupos[]"] option[value="E9Z"][selected]'));
+        $token = (string) $crawler->filter('form[action$="/editar"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/editar', ['_token' => $token, 'fecha' => self::futureDay(), 'tramo' => '2', 'motivo' => 'Otro motivo', 'grupos' => ['E9Z']]);
+        self::assertResponseRedirects();
+
+        $this->em->clear();
+        self::assertSame('E9Z', $this->em->getRepository(Booking::class)->find($id)->getGroupName());
+    }
+
+    /** Se puede mover a otro día, y un token falso no mueve nada. */
+    public function testItMovesToAnotherDayAndABadTokenMovesNothing(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+        $id = (int) $booking->getId();
+        $next = (new \DateTimeImmutable(self::futureDay()))->modify('next weekday')->format('Y-m-d');
+
+        $this->client->loginUser($owner);
+        $this->client->request('POST', '/reservas/'.$id.'/editar', ['_token' => 'malo', 'fecha' => $next, 'tramo' => '2', 'motivo' => 'Podcast']);
+        self::assertResponseStatusCodeSame(403);
+
+        $crawler = $this->client->request('GET', '/reservas/'.$id.'/editar');
+        $token = (string) $crawler->filter('form[action$="/editar"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/editar', ['_token' => $token, 'fecha' => $next, 'tramo' => '2', 'motivo' => 'Podcast']);
+
+        $this->em->clear();
+        self::assertSame($next, $this->em->getRepository(Booking::class)->find($id)->getDate()->format('Y-m-d'));
+    }
+
+    /** Solo quien la hizo edita su reserva: otra persona recibe un 403. */
+    public function testOnlyTheOwnerEditsTheirBooking(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $other = $this->user('otra@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+
+        $this->client->loginUser($other);
+        $this->client->request('GET', '/reservas/'.$booking->getId().'/editar');
+        self::assertResponseStatusCodeSame(403);
+    }
+
+    /** Lo que ya ocurrió no se corrige. */
+    public function testAPastBookingCannotBeEdited(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable('-3 days'), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+
+        $this->client->loginUser($owner);
+        $this->client->request('GET', '/reservas/'.$booking->getId().'/editar');
+        self::assertResponseRedirects();
+        $this->client->followRedirect();
+        self::assertSelectorTextContains('.flash.error', 'ya ha pasado');
+    }
+
+    /** La celda «Tuyo» de la rejilla lleva Editar y Anular: no hay que ir a buscar la lista de abajo. */
+    public function testYourOwnCellOffersEditAndCancelInTheGrid(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable(self::futureDay()), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+
+        $this->client->loginUser($owner);
+        $crawler = $this->client->request('GET', '/reservas?fecha='.self::futureDay());
+        self::assertCount(1, $crawler->filter('.bgrid a[href$="/'.$booking->getId().'/editar"]'));
+        self::assertCount(1, $crawler->filter('.bgrid form[action$="/'.$booking->getId().'/anular"]'));
+    }
+
+    /**
      * El curso del día de las pruebas con una clase por grupo: de ahí sale la lista del desplegable de
      * grupos. Los nombres, tal cual los trae Peñalara (con el espacio de «E2 AA»).
      *
@@ -744,8 +969,8 @@ final class BookingTest extends WebTestCase
         self::assertNull($stored->getGroupName());
     }
 
-    /** «Tus reservas» lista todo lo tuyo por venir, también lo de hoy, y la rejilla lo marca como tuyo. */
-    public function testYourUpcomingBookingsAreListedBelowAndMarkedInTheGrid(): void
+    /** «Tus reservas» va ANTES de la rejilla y lista todo lo tuyo por venir, también lo de hoy; la rejilla lo marca como tuyo. */
+    public function testYourUpcomingBookingsAreListedAboveTheGridAndMarkedInIt(): void
     {
         $teacher = $this->user('mias@centro.test');
         $radio = $this->material('Radio');
@@ -758,9 +983,19 @@ final class BookingTest extends WebTestCase
         $crawler = $this->client->request('GET', '/reservas?fecha='.self::futureDay());
 
         self::assertCount(1, $crawler->filter('.bcell--mine'));
-        $below = $crawler->filter('.booking-mine')->text();
-        self::assertStringContainsString('Al día siguiente', $below);
-        self::assertStringContainsString('El mismo día', $below);
+        $mine = $crawler->filter('.booking-mine')->text();
+        self::assertStringContainsString('Al día siguiente', $mine);
+        self::assertStringContainsString('El mismo día', $mine);
+        self::assertCount(0, $crawler->filter('.booking-grid ~ .booking-mine'), 'no debe quedar debajo de la rejilla');
+    }
+
+    /** Sin reservas por venir no sale el cuadro: un «no tienes ninguna» arriba del todo sería ruido. */
+    public function testWithNoUpcomingBookingsThereIsNoYourBookingsBox(): void
+    {
+        $this->client->loginUser($this->user('sinreservas@centro.test'));
+        $crawler = $this->client->request('GET', '/reservas?fecha='.self::futureDay());
+
+        self::assertCount(0, $crawler->filter('.booking-mine'));
     }
 
     /** Los chips de tipo separan carros, aulas de informática, otro material y otros espacios, y solo quitan filas. */

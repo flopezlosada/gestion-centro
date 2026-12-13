@@ -89,8 +89,9 @@ final class BookingController extends AbstractController
         $periods = $timeSlots->lectiveTimesWithFallback($year);
         $slotIds = self::validSlots($periods['slots']);
 
-        $catalogue = $this->catalogue($request, $rooms, $materials);
-        $cells = $this->cellMap($catalogue['shown'], [$day], $slotIds, $year, $bookings, $occupancy, $calendar, $user);
+        $inRange = $bookings->findForRange($day, $day);
+        $catalogue = $this->catalogue($request, $rooms, $materials, $inRange, $user);
+        $cells = $this->cellMap($catalogue['shown'], [$day], $slotIds, $year, $inRange, $occupancy, $calendar, $user);
 
         return $this->render('booking/index.html.twig', [
             'day' => $day,
@@ -115,19 +116,33 @@ final class BookingController extends AbstractController
      * filas). Un tipo sin nada no sale de chip: un botón que no lleva a ningún sitio es ruido.
      *
      * Los tipos son los que el centro maneja al hablar: los carros de portátiles (material con equipos
-     * contados), las aulas de informática, el resto del material y el resto de espacios.
+     * contados), las aulas de informática, el resto del material y el resto de espacios. Además, «Mías»
+     * ({@code mias}): las cosas en las que la persona tiene una reserva suya (las fijas son de la serie, no suyas) en los días que se ven, pasadas
+     * incluidas, para encontrar las suyas de un vistazo; si en esos días no tiene ninguna, no sale.
      *
      * @param Request            $request   the request ({@code tipo})
      * @param RoomRepository     $rooms     the rooms
      * @param MaterialRepository $materials the material
+     * @param list<Booking>      $inRange   the bookings of the days on screen
+     * @param User               $user      the person
      *
      * @return array{shown: list<Room|Material>, type: string, chips: array<string, array{label: string, count: int}>, total: int}
      */
-    private function catalogue(Request $request, RoomRepository $rooms, MaterialRepository $materials): array
+    private function catalogue(Request $request, RoomRepository $rooms, MaterialRepository $materials, array $inRange, User $user): array
     {
         $groups = BookableCatalogue::groups($materials->findActive(), $rooms->findReservable());
 
-        $chips = ['todo' => ['label' => 'Todo', 'count' => array_sum(array_map(static fn (array $g): int => \count($g['items']), $groups))]];
+        $all = array_merge([], ...array_column($groups, 'items'));
+        $mineKeys = array_flip(array_map(
+            static fn (Booking $b): string => self::keyOf($b->getRoom() ?? $b->getMaterial()),
+            array_filter($inRange, static fn (Booking $b): bool => null === $b->getSeries() && $b->isOwnedBy($user)),
+        ));
+        $mineItems = array_values(array_filter($all, static fn (Room|Material $r): bool => isset($mineKeys[self::keyOf($r)])));
+
+        $chips = ['todo' => ['label' => 'Todo', 'count' => \count($all)]];
+        if ([] !== $mineItems) {
+            $chips['mias'] = ['label' => 'Mías', 'count' => \count($mineItems)];
+        }
         foreach ($groups as $key => $group) {
             $chips[$key] = ['label' => $group['label'], 'count' => \count($group['items'])];
         }
@@ -137,7 +152,11 @@ final class BookingController extends AbstractController
         }
 
         return [
-            'shown' => 'todo' === $type ? array_merge([], ...array_column($groups, 'items')) : $groups[$type]['items'],
+            'shown' => match ($type) {
+                'todo' => $all,
+                'mias' => $mineItems,
+                default => $groups[$type]['items'],
+            },
             'type' => $type,
             'chips' => $chips,
             'total' => $chips['todo']['count'],
@@ -178,14 +197,15 @@ final class BookingController extends AbstractController
      * @param list<\DateTimeImmutable> $days           the days on screen (consecutive)
      * @param list<int>                $slotIds         the periods on screen
      * @param AcademicYear|null        $year            the course
+     * @param list<Booking>           $inRange         the bookings of those days
      *
      * @return array<string, array<string, array<int, array{state: string, booking: ?Booking, value: string}>>> resource key → day → period → cell
      */
-    private function cellMap(array $resources, array $days, array $slotIds, ?AcademicYear $year, BookingRepository $bookings, RoomOccupancy $occupancy, SchoolCalendar $calendar, User $user): array
+    private function cellMap(array $resources, array $days, array $slotIds, ?AcademicYear $year, array $inRange, RoomOccupancy $occupancy, SchoolCalendar $calendar, User $user): array
     {
         $today = new \DateTimeImmutable('today');
         $booked = [];
-        foreach ($bookings->findForRange($days[0], $days[\count($days) - 1]) as $booking) {
+        foreach ($inRange as $booking) {
             $booked[$booking->getDate()->format('Y-m-d')][$booking->getSlotIndex()][self::keyOf($booking->getRoom() ?? $booking->getMaterial())] = $booking;
         }
         $hasRooms = [] !== array_filter($resources, static fn (Room|Material $r): bool => $r instanceof Room);
@@ -326,13 +346,14 @@ final class BookingController extends AbstractController
         $periods = $timeSlots->lectiveTimesWithFallback($year);
         $slotIds = self::validSlots($periods['slots']);
 
-        $catalogue = $this->catalogue($request, $rooms, $materials);
+        $inRange = $bookings->findForRange($days[0], $days[\count($days) - 1]);
+        $catalogue = $this->catalogue($request, $rooms, $materials, $inRange, $user);
 
         return $this->render('booking/week.html.twig', [
             'monday' => $monday,
             'days' => $days,
             'resources' => array_map(static fn (Room|Material $r): array => ['resource' => $r, 'key' => self::keyOf($r)], $catalogue['shown']),
-            'cells' => $this->cellMap($catalogue['shown'], $days, $slotIds, $year, $bookings, $occupancy, $calendar, $user),
+            'cells' => $this->cellMap($catalogue['shown'], $days, $slotIds, $year, $inRange, $occupancy, $calendar, $user),
             'type' => $catalogue['type'],
             'chips' => $catalogue['chips'],
             'hasCatalogue' => 0 < $catalogue['total'],
@@ -396,73 +417,14 @@ final class BookingController extends AbstractController
             return $this->back($day, $view);
         }
 
-        // El pasado no se reserva. Comprobado aquí y no solo escondiendo el formulario: se llega a un día
-        // viejo con el selector de fecha o con un enlace guardado, y una reserva de ayer no sirve a nadie —
-        // ocupa el hueco en el histórico y desaparece de «lo que tienes reservado», así que quien la hace no
-        // se enteraría de haberse equivocado. Se compara por DÍA (no por hora): reservar 1ª hora a las 8:05
-        // es tarde, pero es del día de hoy y es asunto de quien reserva, no del programa.
-        if ($day < new \DateTimeImmutable('today')) {
-            $this->addFlash('error', 'Ese día ya ha pasado: elige hoy o un día por venir.');
-
-            return $this->back($day, $view);
-        }
-
-        // Ni fines de semana, ni vacaciones, ni días no lectivos: la rejilla los pinta cerrados, y aquí se
-        // comprueba también porque un enlace con ?fecha= o un POST a mano llegan hasta ellos.
-        if (!$calendar->isLective($day)) {
-            $this->addFlash('error', 'Ese día no es lectivo: no se puede reservar.');
-
-            return $this->back($day, $view);
-        }
-
-        // Los límites se comprueban AQUÍ y no solo con el maxlength del formulario: esta acción no pasa
-        // por un FormType (son cuatro campos), así que sin esto un POST a mano con un motivo de 300
-        // caracteres reventaría contra la columna VARCHAR(200) con un error de driver, no con un aviso.
-        if (mb_strlen($purpose) > 200) {
-            $this->addFlash('error', 'El motivo es demasiado largo.');
-
-            return $this->back($day, $view);
-        }
-
-        // Los grupos salen de un desplegable con los del horario, así que uno que no esté en esa lista solo
-        // llega con un POST a mano: se rechaza en vez de guardar un nombre que no casa con ningún grupo.
-        $groups = array_values(array_filter($request->request->all('grupos'), 'is_string'));
-        if ([] !== array_diff($groups, self::knownGroups($schedule, $years->findBySchoolYear(SchoolYear::current($day))))) {
-            $this->addFlash('error', 'Alguno de esos grupos no está en el horario del curso.');
-
-            return $this->back($day, $view);
-        }
-        if (mb_strlen(implode(', ', $groups)) > 255) {
-            $this->addFlash('error', 'Son demasiados grupos para una reserva: si es para todo un nivel, di cuál en el motivo.');
-
-            return $this->back($day, $view);
-        }
-
-        // Lo que la pantalla no ofrece no es una regla hasta que se comprueba aquí: sin esto se podía
-        // reservar un aula dada de baja —o el gimnasio, que el centro no abre a reservas— mandando su id a
-        // mano. Se pregunta con {@see Room::canBeBooked()} y no con las dos condiciones sueltas: escritas a
-        // mano aquí, la regla dependía de que quien las copie a la siguiente pantalla se acuerde de las dos.
         $room = 'room' === $kind ? $rooms->find((int) $id) : null;
         $material = 'material' === $kind ? $materials->find((int) $id) : null;
-        $bookable = ($room instanceof Room && $room->canBeBooked()) || ($material instanceof Material && $material->isActive());
-        if (!$bookable) {
-            $this->addFlash('error', 'Elige qué quieres reservar: eso no está disponible.');
+        $groups = array_values(array_filter($request->request->all('grupos'), 'is_string'));
+        $refusal = $this->refusal($day, $slots, $purpose, $groups, $room ?? $material, $years, $schedule, $occupancy, $calendar);
+        if (null !== $refusal) {
+            $this->addFlash('error', $refusal);
 
             return $this->back($day, $view);
-        }
-
-        // Un aula con clase a esa hora no se ofrece, y aquí se comprueba de nuevo: se llega igual con un enlace
-        // guardado o un POST a mano, y la clase la tiene quien da clase allí, no quien reserva primero.
-        if ($room instanceof Room) {
-            $inClass = array_keys(array_filter(
-                self::roomsInClass($occupancy, $years->findBySchoolYear(SchoolYear::current($day)), $day, $slots),
-                static fn (array $roomIds): bool => isset($roomIds[$room->getId()]),
-            ));
-            if ([] !== $inClass) {
-                $this->addFlash('error', sprintf('No se ha reservado nada: el horario tiene clase en %s a %s.', $room->getName(), 1 === \count($inClass) ? 'esa hora' : 'alguna de esas horas'));
-
-                return $this->back($day, $view);
-            }
         }
 
         // Varias horas se reservan TODAS o NINGUNA: media reserva (el carro a 2ª pero no a 3ª) es peor que
@@ -518,7 +480,8 @@ final class BookingController extends AbstractController
      *
      * Un día de una reserva FIJA se libera igual, y lo pueden hacer quien la tiene, la jefatura del
      * departamento que la tiene o quien la creó ({@see \App\Entity\RecurringBooking::mayBeReleasedBy()}). Se
-     * libera ese día y nada más: la serie sigue.
+     * libera ese día y nada más: la serie sigue. Un día ya pasado es historia: solo lo anula un admin
+     * ({@see Booking::mayBeCancelledBy()}).
      */
     #[Route('/{id}/anular', name: 'booking_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
     public function delete(Booking $booking, Request $request, #[CurrentUser] User $user, EntityManagerInterface $entityManager): Response
@@ -526,8 +489,8 @@ final class BookingController extends AbstractController
         if (!$this->isCsrfTokenValid('booking_delete'.$booking->getId(), (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Token CSRF inválido.');
         }
-        if (!$booking->mayBeReleasedBy($user) && !$this->isGranted('ROLE_ADMIN')) {
-            throw $this->createAccessDeniedException('Esta reserva no es tuya.');
+        if (!$booking->mayBeCancelledBy($user, $this->isGranted('ROLE_ADMIN'), new \DateTimeImmutable('today'))) {
+            throw $this->createAccessDeniedException($booking->mayBeReleasedBy($user) ? 'Un día ya pasado solo lo anula un admin.' : 'Esta reserva no es tuya.');
         }
 
         $day = $booking->getDate();
@@ -537,6 +500,101 @@ final class BookingController extends AbstractController
         $this->addFlash('success', $fixed ? 'Día liberado: la reserva fija sigue el resto de días.' : 'Reserva anulada.');
 
         return $this->back($day);
+    }
+
+    /**
+     * Corrige una reserva propia: otro día u otra hora, el motivo o los grupos. La cosa reservada no
+     * cambia (para eso se anula y se reserva otra): moverla de aula o de carro es otra decisión, y
+     * dejarla fija mantiene intacta la garantía de que no hay choques.
+     *
+     * Cada hora de una reserva de varias horas es una fila: se corrige de una en una. Solo quien la hizo, y
+     * solo las puntuales: un día de una reserva fija se libera, no se mueve ({@see delete()}).
+     */
+    #[Route('/{id}/editar', name: 'booking_edit', requirements: ['id' => '\d+'], methods: ['GET', 'POST'])]
+    public function edit(Booking $booking, Request $request, #[CurrentUser] User $user, BookingRepository $bookings, TimeSlotRepository $timeSlots, AcademicYearRepository $years, ScheduleEntryRepository $schedule, EntityManagerInterface $entityManager, RoomOccupancy $occupancy, SchoolCalendar $calendar): Response
+    {
+        if (!$booking->isOwnedBy($user) || null !== $booking->getSeries()) {
+            throw $this->createAccessDeniedException('Esta reserva no se puede editar.');
+        }
+        $original = $booking->getDate();
+        // Lo ya ocurrido no se corrige: no hay nada que arreglar y borraría el rastro de quién tuvo qué.
+        if ($original < new \DateTimeImmutable('today')) {
+            $this->addFlash('error', 'Esa reserva ya ha pasado: no se puede cambiar.');
+
+            return $this->back($original);
+        }
+        $zone = new \DateTimeZone(date_default_timezone_get());
+        $keptGroups = null !== $booking->getGroupName() ? explode(', ', $booking->getGroupName()) : [];
+        $periods = $timeSlots->lectiveTimesWithFallback($years->findBySchoolYear(SchoolYear::current($original)));
+        $slotIds = self::validSlots($periods['slots']);
+
+        if ($request->isMethod('POST')) {
+            if (!$this->isCsrfTokenValid('booking_edit'.$booking->getId(), (string) $request->request->get('_token'))) {
+                throw $this->createAccessDeniedException('Token CSRF inválido.');
+            }
+            $day = CalendarDate::parse($request->request->getString('fecha'), $zone);
+            // Las horas válidas son las del curso del DÍA NUEVO: otro curso puede tener otro marco.
+            $slots = null !== $day
+                ? $this->requestedSlots($request->request, self::validSlots($timeSlots->lectiveTimesWithFallback($years->findBySchoolYear(SchoolYear::current($day)))['slots']))
+                : [];
+            $purpose = trim($request->request->getString('motivo'));
+            $groups = array_values(array_filter($request->request->all('grupos'), 'is_string'));
+
+            $refusal = match (true) {
+                null === $day || 1 !== \count($slots) || '' === $purpose => 'Elige el día, la hora y di para qué lo necesitas.',
+                default => $this->refusal($day, $slots, $purpose, $groups, $booking->getRoom() ?? $booking->getMaterial(), $years, $schedule, $occupancy, $calendar, $keptGroups)
+                    ?? $this->takenRefusal($booking, $day, $slots[0], $bookings),
+            };
+            if (null === $refusal) {
+                try {
+                    $booking->moveTo($day, $slots[0])->setPurpose($purpose)->setGroupNames($groups);
+                    $entityManager->flush();
+                } catch (UniqueConstraintViolationException) {
+                    // Doctrine CIERRA el EntityManager cuando un flush() lanza: aquí solo cabe avisar y
+                    // redirigir, cualquier consulta de más fallaría con «The EntityManager is closed».
+                    $this->addFlash('error', 'Justo antes lo ha reservado otra persona. Elige otra hora.');
+
+                    return $this->back($day);
+                }
+                $this->addFlash('success', 'Reserva cambiada.');
+
+                return $this->back($day);
+            }
+            $this->addFlash('error', $refusal);
+
+            return $this->redirectToRoute('booking_edit', ['id' => $booking->getId()]);
+        }
+
+        return $this->render('booking/edit.html.twig', [
+            'booking' => $booking,
+            'slotIds' => $slotIds,
+            'slotTimes' => $periods['slots'],
+            // Los del horario y los que la reserva ya lleva: si el horario se reimportó sin alguno, el
+            // desplegable lo sigue ofreciendo, marcado, y guardar no lo borra en silencio.
+            'groupNames' => array_values(array_unique([...self::knownGroups($schedule, $years->findBySchoolYear(SchoolYear::current($original))), ...$keptGroups])),
+            'chosenGroups' => $keptGroups,
+            'today' => new \DateTimeImmutable('today'),
+        ]);
+    }
+
+    /**
+     * El aviso de que la cosa de esta reserva ya está cogida el día y la hora a los que se quiere mover, o
+     * null. La propia reserva no cuenta: dejarla donde está es válido.
+     *
+     * @param Booking            $booking  the booking being moved
+     * @param \DateTimeImmutable $day      the new day
+     * @param int                $slot     the new period
+     * @param BookingRepository  $bookings the bookings
+     */
+    private function takenRefusal(Booking $booking, \DateTimeImmutable $day, int $slot, BookingRepository $bookings): ?string
+    {
+        $taken = array_filter(
+            $bookings->findForDay($day),
+            static fn (Booking $b): bool => $b !== $booking && $b->getSlotIndex() === $slot
+                && $b->getRoom() === $booking->getRoom() && $b->getMaterial() === $booking->getMaterial(),
+        );
+
+        return [] === $taken ? null : 'Esa hora ya la tiene reservada otra persona. Elige otra.';
     }
 
     /**
@@ -559,6 +617,66 @@ final class BookingController extends AbstractController
         }
 
         return ['resource' => $resources[0], 'day' => $days[0], 'slots' => array_column($parts, 3)];
+    }
+
+    /**
+     * Por qué una reserva no puede hacerse (o dejarse así tras editarla), o null si vale. Lo comparten
+     * {@see create()} y {@see edit()} para que reservar y corregir se rijan por las MISMAS reglas: si una
+     * se endurece, la otra no puede quedarse atrás y servir de puerta trasera.
+     *
+     * Se comprueba aquí y no solo escondiendo lo que la pantalla no ofrece: se llega a un día viejo con
+     * el selector de fecha o con un enlace guardado, y un POST a mano llega a todo lo demás. El pasado se
+     * compara por DÍA, no por hora: la 1ª hora a las 8:05 es tarde, pero es de hoy y es asunto de quien
+     * reserva.
+     *
+     * @param \DateTimeImmutable $day      the day asked for
+     * @param list<int>          $slots    the periods asked for
+     * @param string             $purpose  what it is for, trimmed
+     * @param list<string>       $groups   the groups it is for
+     * @param Room|Material|null $resource the thing booked
+     * @param list<string>       $keptGroups groups the booking already carries: accepted even if the timetable no longer teaches them, so correcting something else does not erase them
+     *
+     * @return string|null the message to show, or null when nothing stands in the way
+     */
+    private function refusal(\DateTimeImmutable $day, array $slots, string $purpose, array $groups, Room|Material|null $resource, AcademicYearRepository $years, ScheduleEntryRepository $schedule, RoomOccupancy $occupancy, SchoolCalendar $calendar, array $keptGroups = []): ?string
+    {
+        $year = $years->findBySchoolYear(SchoolYear::current($day));
+
+        return match (true) {
+            $day < new \DateTimeImmutable('today') => 'Ese día ya ha pasado: elige hoy o un día por venir.',
+            // Ni fines de semana, ni vacaciones, ni días no lectivos: la rejilla los pinta cerrados.
+            !$calendar->isLective($day) => 'Ese día no es lectivo: no se puede reservar.',
+            // Esta acción no pasa por un FormType: sin comprobarlo aquí, un motivo de 300 caracteres
+            // reventaría contra la columna VARCHAR(200) con un error de driver y no con un aviso.
+            mb_strlen($purpose) > 200 => 'El motivo es demasiado largo.',
+            // Los grupos salen de un desplegable con los del horario: uno que no esté solo llega a mano.
+            [] !== array_diff($groups, self::knownGroups($schedule, $year), $keptGroups) => 'Alguno de esos grupos no está en el horario del curso.',
+            mb_strlen(implode(', ', $groups)) > 255 => 'Son demasiados grupos para una reserva: si es para todo un nivel, di cuál en el motivo.',
+            // Un aula dada de baja, o el gimnasio que el centro no abre a reservas, no se reservan aunque
+            // se mande su id a mano. {@see Room::canBeBooked()} y no dos condiciones sueltas.
+            !(($resource instanceof Room && $resource->canBeBooked()) || ($resource instanceof Material && $resource->isActive())) => 'Elige qué quieres reservar: eso no está disponible.',
+            default => $this->classRefusal($resource, $occupancy, $year, $day, $slots),
+        };
+    }
+
+    /**
+     * El aviso de que el horario tiene clase en el aula a alguna de esas horas, o null. La clase la tiene
+     * quien da clase allí, no quien reserva primero.
+     *
+     * @param Room|Material|null $resource the thing booked; only rooms have classes
+     * @param list<int>          $slots    the periods asked for
+     */
+    private function classRefusal(Room|Material|null $resource, RoomOccupancy $occupancy, ?AcademicYear $year, \DateTimeImmutable $day, array $slots): ?string
+    {
+        if (!$resource instanceof Room) {
+            return null;
+        }
+        $inClass = array_keys(array_filter(
+            self::roomsInClass($occupancy, $year, $day, $slots),
+            static fn (array $roomIds): bool => isset($roomIds[$resource->getId()]),
+        ));
+
+        return [] === $inClass ? null : sprintf('No se puede reservar: el horario tiene clase en %s a %s.', $resource->getName(), 1 === \count($inClass) ? 'esa hora' : 'alguna de esas horas');
     }
 
     /**
