@@ -6255,7 +6255,6 @@ button.wcell { cursor: pointer; }
 .booking-mine h2 { display: inline; margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 18px; }
 .booking-mine__list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 280px; overflow-y: auto; }
 .booking-find { margin-left: auto; }
-.booking-find input { min-height: 40px; min-width: 220px; }
 .booking-find[hidden], .bgrid tr[hidden], .bweek tr[hidden] { display: none; }
 .booking-mine__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .booking-mine__when { min-width: 150px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--success-text); text-decoration: none; }
@@ -6294,6 +6293,7 @@ button.wcell { cursor: pointer; }
     .booking-bar .form-actions { width: 100%; }
     .booking-bar .form-actions .btn { flex: 1; min-height: 48px; }
     .booking-mine__row form { margin-left: 0; }
+    .booking-find { flex: 1 1 100%; margin-left: 0; }
 }
 
 /* Opciones de un toque (programar una clase): el chip del banco de tareas con la radio dentro, oculta pero
