@@ -89,9 +89,9 @@ final class BookingController extends AbstractController
         $periods = $timeSlots->lectiveTimesWithFallback($year);
         $slotIds = self::validSlots($periods['slots']);
 
-        $mine = $bookings->findUpcomingFor($user, new \DateTimeImmutable('today'));
-        $catalogue = $this->catalogue($request, $rooms, $materials, $mine);
-        $cells = $this->cellMap($catalogue['shown'], [$day], $slotIds, $year, $bookings, $occupancy, $calendar, $user);
+        $inRange = $bookings->findForRange($day, $day);
+        $catalogue = $this->catalogue($request, $rooms, $materials, $inRange, $user);
+        $cells = $this->cellMap($catalogue['shown'], [$day], $slotIds, $year, $inRange, $occupancy, $calendar, $user);
 
         return $this->render('booking/index.html.twig', [
             'day' => $day,
@@ -105,7 +105,7 @@ final class BookingController extends AbstractController
             'breaksAfter' => self::breaksAfter($slotIds),
             'slotTimes' => $periods['slots'],
             'periodsBorrowedFrom' => $periods['borrowedFrom'],
-            'mine' => $mine,
+            'mine' => $bookings->findUpcomingFor($user, new \DateTimeImmutable('today')),
             'groupNames' => self::knownGroups($schedule, $year),
         ]);
     }
@@ -117,22 +117,26 @@ final class BookingController extends AbstractController
      *
      * Los tipos son los que el centro maneja al hablar: los carros de portátiles (material con equipos
      * contados), las aulas de informática, el resto del material y el resto de espacios. Además, «Mías»
-     * ({@code mias}): las cosas que la persona tiene reservadas de hoy en adelante, para ver sus reservas
-     * de un vistazo; sin ninguna, no sale.
+     * ({@code mias}): las cosas en las que la persona tiene una reserva en los días que se ven, pasadas
+     * incluidas, para encontrar las suyas de un vistazo; si en esos días no tiene ninguna, no sale.
      *
      * @param Request            $request   the request ({@code tipo})
      * @param RoomRepository     $rooms     the rooms
      * @param MaterialRepository $materials the material
-     * @param list<Booking>      $mine      the person's upcoming bookings
+     * @param list<Booking>      $inRange   the bookings of the days on screen
+     * @param User               $user      the person
      *
      * @return array{shown: list<Room|Material>, type: string, chips: array<string, array{label: string, count: int}>, total: int}
      */
-    private function catalogue(Request $request, RoomRepository $rooms, MaterialRepository $materials, array $mine): array
+    private function catalogue(Request $request, RoomRepository $rooms, MaterialRepository $materials, array $inRange, User $user): array
     {
         $groups = BookableCatalogue::groups($materials->findActive(), $rooms->findReservable());
 
         $all = array_merge([], ...array_column($groups, 'items'));
-        $mineKeys = array_flip(array_map(static fn (Booking $b): string => self::keyOf($b->getRoom() ?? $b->getMaterial()), $mine));
+        $mineKeys = array_flip(array_map(
+            static fn (Booking $b): string => self::keyOf($b->getRoom() ?? $b->getMaterial()),
+            array_filter($inRange, static fn (Booking $b): bool => $b->isOwnedBy($user)),
+        ));
         $mineItems = array_values(array_filter($all, static fn (Room|Material $r): bool => isset($mineKeys[self::keyOf($r)])));
 
         $chips = ['todo' => ['label' => 'Todo', 'count' => \count($all)]];
@@ -193,14 +197,15 @@ final class BookingController extends AbstractController
      * @param list<\DateTimeImmutable> $days           the days on screen (consecutive)
      * @param list<int>                $slotIds         the periods on screen
      * @param AcademicYear|null        $year            the course
+     * @param list<Booking>           $inRange         the bookings of those days
      *
      * @return array<string, array<string, array<int, array{state: string, booking: ?Booking, value: string}>>> resource key → day → period → cell
      */
-    private function cellMap(array $resources, array $days, array $slotIds, ?AcademicYear $year, BookingRepository $bookings, RoomOccupancy $occupancy, SchoolCalendar $calendar, User $user): array
+    private function cellMap(array $resources, array $days, array $slotIds, ?AcademicYear $year, array $inRange, RoomOccupancy $occupancy, SchoolCalendar $calendar, User $user): array
     {
         $today = new \DateTimeImmutable('today');
         $booked = [];
-        foreach ($bookings->findForRange($days[0], $days[\count($days) - 1]) as $booking) {
+        foreach ($inRange as $booking) {
             $booked[$booking->getDate()->format('Y-m-d')][$booking->getSlotIndex()][self::keyOf($booking->getRoom() ?? $booking->getMaterial())] = $booking;
         }
         $hasRooms = [] !== array_filter($resources, static fn (Room|Material $r): bool => $r instanceof Room);
@@ -341,20 +346,20 @@ final class BookingController extends AbstractController
         $periods = $timeSlots->lectiveTimesWithFallback($year);
         $slotIds = self::validSlots($periods['slots']);
 
-        $mine = $bookings->findUpcomingFor($user, new \DateTimeImmutable('today'));
-        $catalogue = $this->catalogue($request, $rooms, $materials, $mine);
+        $inRange = $bookings->findForRange($days[0], $days[\count($days) - 1]);
+        $catalogue = $this->catalogue($request, $rooms, $materials, $inRange, $user);
 
         return $this->render('booking/week.html.twig', [
             'monday' => $monday,
             'days' => $days,
             'resources' => array_map(static fn (Room|Material $r): array => ['resource' => $r, 'key' => self::keyOf($r)], $catalogue['shown']),
-            'cells' => $this->cellMap($catalogue['shown'], $days, $slotIds, $year, $bookings, $occupancy, $calendar, $user),
+            'cells' => $this->cellMap($catalogue['shown'], $days, $slotIds, $year, $inRange, $occupancy, $calendar, $user),
             'type' => $catalogue['type'],
             'chips' => $catalogue['chips'],
             'hasCatalogue' => 0 < $catalogue['total'],
             'slotIds' => $slotIds,
             'slotTimes' => $periods['slots'],
-            'mine' => $mine,
+            'mine' => $bookings->findUpcomingFor($user, new \DateTimeImmutable('today')),
             'periodsBorrowedFrom' => $periods['borrowedFrom'],
             'groupNames' => self::knownGroups($schedule, $year),
         ]);
