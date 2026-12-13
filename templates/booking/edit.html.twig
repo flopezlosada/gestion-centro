@@ -12,13 +12,13 @@
         </div>
     </div>
 
-    <form method="post" action="{{ path('booking_edit', { id: booking.id }) }}" class="card">
+    <form method="post" action="{{ path('booking_edit', { id: booking.id }) }}" class="card form-card">
         <input type="hidden" name="_token" value="{{ csrf_token('booking_edit' ~ booking.id) }}">
-        <div class="field">
+        <div class="form-row">
             <label for="fecha">Día</label>
             <input type="date" id="fecha" name="fecha" value="{{ booking.date|date('Y-m-d', false) }}" min="{{ today|date('Y-m-d', false) }}" required>
         </div>
-        <div class="field">
+        <div class="form-row">
             <label for="tramo">Hora</label>
             <select id="tramo" name="tramo" required>
                 {% for slot in slotIds %}
@@ -26,12 +26,12 @@
                 {% endfor %}
             </select>
         </div>
-        <div class="field">
+        <div class="form-row">
             <label for="motivo">Para qué</label>
             <input type="text" id="motivo" name="motivo" maxlength="200" required value="{{ booking.purpose }}">
         </div>
         {% if groupNames is not empty %}
-            <div class="field">
+            <div class="form-row">
                 <label for="grupos">Grupo <span class="muted">(opcional)</span></label>
                 <select id="grupos" name="grupos[]" multiple>
                     {% for g in groupNames %}<option value="{{ g }}"{{ g in chosenGroups ? ' selected' }}>{{ g }}</option>{% endfor %}
