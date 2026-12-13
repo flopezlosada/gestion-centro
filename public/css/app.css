@@ -6166,7 +6166,10 @@ details.lesson-edit > .lesson-form { padding: 20px 22px 22px; }
 .bkey--class { background: repeating-linear-gradient(135deg, var(--text-faint) 0 3px, var(--text-tenue) 3px 6px); }
 
 .booking-grid { padding: 0; overflow-x: auto; }
-.bgrid { border-collapse: separate; border-spacing: 6px; width: 100%; min-width: 900px; padding: 8px; }
+/* Layout fijo: las seis horas reparten el ancho a partes iguales. Con el automático, el texto sin cortar de una
+   celda ocupada (el motivo de una reserva) ensanchaba SU columna y descuadraba toda la rejilla. */
+.bgrid { table-layout: fixed; border-collapse: separate; border-spacing: 6px; width: 100%; min-width: 900px; padding: 8px; }
+.bgrid thead th:first-child { width: 210px; }
 .bgrid caption { text-align: left; padding: 12px 14px 4px; font-family: var(--font-display); font-size: 20px; }
 .bgrid th { text-align: left; font-weight: 500; }
 .bgrid thead th { font-family: var(--font-mono); font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .06em; padding: 4px 8px; }
@@ -6195,11 +6198,11 @@ details.lesson-edit > .lesson-form { padding: 20px 22px 22px; }
 .bcell--fixed { background: var(--review-weak); border-color: var(--review-weak); color: var(--review-text); }
 .bcell--class { background: repeating-linear-gradient(135deg, var(--surface-sunken) 0 6px, var(--separator) 6px 12px); color: var(--text-muted); }
 .bcell form { position: absolute; right: 6px; bottom: 4px; margin: 0; }
-.bcell__acts { position: absolute; top: 5px; right: 8px; display: flex; gap: 10px; }
+.bcell__acts { position: absolute; top: 5px; right: 8px; display: flex; align-items: baseline; gap: 10px; line-height: 1.2; }
 .bcell .bcell__acts form { position: static; }
-.bcell__act--edit { color: var(--success-text); }
+.bcell__acts .bcell__act--edit { color: var(--success-text); }
 .bcell--booked:has(.bcell__acts) .bcell__main, .bcell--fixed:has(.bcell__acts) .bcell__main { padding-right: 96px; }
-.bcell__act { padding: 0; border: 0; background: none; color: var(--danger-text); font: inherit; font-size: 10.5px; text-decoration: underline; cursor: pointer; }
+.bcell__act { padding: 0; border: 0; background: none; color: var(--danger-text); font: inherit; font-size: 10.5px; line-height: inherit; text-decoration: underline; cursor: pointer; }
 
 .bweek { border-collapse: separate; border-spacing: 3px; min-width: 980px; padding: 10px 12px 14px; }
 .bweek th { text-align: left; font-weight: 500; }
