@@ -33,14 +33,18 @@
             {% endif %}
             {#- Anular: lo tuyo, liberar un día de una fija (su titular o su jefatura) o lo de otra persona
                 siendo admin. Editar: solo lo tuyo y puntual, y solo si no ha pasado. -#}
-            {% if c.state == 'mine' and b.date >= date('today') %}
-                <a class="bcell__act bcell__act--edit" href="{{ path('booking_edit', { id: b.id }) }}">Editar</a>
-            {% endif %}
-            {% if b.mayBeReleasedBy(app.user) or is_granted('ROLE_ADMIN') %}
-                <form method="post" action="{{ path('booking_delete', { id: b.id }) }}" data-confirm="{{ b.series ? '¿Liberar este día? La reserva fija sigue el resto de semanas.' : '¿Anular esta reserva?' }}">
-                    <input type="hidden" name="_token" value="{{ csrf_token('booking_delete' ~ b.id) }}">
-                    <button type="submit" class="bcell__act">{{ b.series ? 'Liberar este día' : 'Anular' }}</button>
-                </form>
+            {% set canEdit = c.state == 'mine' and b.date >= date('today') %}
+            {% set canRelease = b.mayBeReleasedBy(app.user) or is_granted('ROLE_ADMIN') %}
+            {% if canEdit or canRelease %}
+                <span class="bcell__acts">
+                    {% if canEdit %}<a class="bcell__act bcell__act--edit" href="{{ path('booking_edit', { id: b.id }) }}">Editar</a>{% endif %}
+                    {% if canRelease %}
+                        <form method="post" action="{{ path('booking_delete', { id: b.id }) }}" data-confirm="{{ b.series ? '¿Liberar este día? La reserva fija sigue el resto de semanas.' : '¿Anular esta reserva?' }}">
+                            <input type="hidden" name="_token" value="{{ csrf_token('booking_delete' ~ b.id) }}">
+                            <button type="submit" class="bcell__act">{{ b.series ? 'Liberar este día' : 'Anular' }}</button>
+                        </form>
+                    {% endif %}
+                </span>
             {% endif %}
         </div>
     {% endif %}

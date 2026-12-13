@@ -6196,7 +6196,10 @@ details.lesson-edit > .lesson-form { padding: 20px 22px 22px; }
 .bcell--fixed { background: var(--review-weak); border-color: var(--review-weak); color: var(--review-text); }
 .bcell--class { background: repeating-linear-gradient(135deg, var(--surface-sunken) 0 6px, var(--separator) 6px 12px); color: var(--text-muted); }
 .bcell form { position: absolute; right: 6px; bottom: 4px; margin: 0; }
-.bcell__act--edit { position: absolute; left: 6px; bottom: 4px; color: var(--success-text); }
+.bcell__acts { position: absolute; top: 5px; right: 8px; display: flex; gap: 10px; }
+.bcell .bcell__acts form { position: static; }
+.bcell__act--edit { color: var(--success-text); }
+.bcell--booked:has(.bcell__acts) .bcell__main, .bcell--fixed:has(.bcell__acts) .bcell__main { padding-right: 96px; }
 .bcell__act { padding: 0; border: 0; background: none; color: var(--danger-text); font: inherit; font-size: 10.5px; text-decoration: underline; cursor: pointer; }
 
 .bweek { border-collapse: separate; border-spacing: 3px; min-width: 980px; padding: 10px 12px 14px; }
@@ -6278,7 +6281,7 @@ button.wcell { cursor: pointer; }
     .bgrid tbody tr:hover th { background: none; }
     .bcell { height: 44px; padding: 0; align-items: center; justify-content: center; border-radius: 10px; font-family: var(--font-mono); font-size: 13px; font-weight: 600; }
     .bcell__pill { display: block; }
-    .bcell__main, .bcell__sub, .bcell form { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+    .bcell__main, .bcell__sub, .bcell__acts { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
     .bcell--free:has(input:checked) .bcell__pill { font-weight: 700; }
     .bcell--booked, .bcell--mine, .bcell--class { color: var(--text-tenue); text-decoration: line-through; }
     .bcell--mine { color: var(--success-text); text-decoration: none; }
