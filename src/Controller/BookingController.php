@@ -89,7 +89,8 @@ final class BookingController extends AbstractController
         $periods = $timeSlots->lectiveTimesWithFallback($year);
         $slotIds = self::validSlots($periods['slots']);
 
-        $catalogue = $this->catalogue($request, $rooms, $materials);
+        $mine = $bookings->findUpcomingFor($user, new \DateTimeImmutable('today'));
+        $catalogue = $this->catalogue($request, $rooms, $materials, $mine);
         $cells = $this->cellMap($catalogue['shown'], [$day], $slotIds, $year, $bookings, $occupancy, $calendar, $user);
 
         return $this->render('booking/index.html.twig', [
@@ -104,7 +105,7 @@ final class BookingController extends AbstractController
             'breaksAfter' => self::breaksAfter($slotIds),
             'slotTimes' => $periods['slots'],
             'periodsBorrowedFrom' => $periods['borrowedFrom'],
-            'mine' => $bookings->findUpcomingFor($user, new \DateTimeImmutable('today')),
+            'mine' => $mine,
             'groupNames' => self::knownGroups($schedule, $year),
         ]);
     }
@@ -115,19 +116,29 @@ final class BookingController extends AbstractController
      * filas). Un tipo sin nada no sale de chip: un botón que no lleva a ningún sitio es ruido.
      *
      * Los tipos son los que el centro maneja al hablar: los carros de portátiles (material con equipos
-     * contados), las aulas de informática, el resto del material y el resto de espacios.
+     * contados), las aulas de informática, el resto del material y el resto de espacios. Además, «Mías»
+     * ({@code mias}): las cosas que la persona tiene reservadas de hoy en adelante, para ver sus reservas
+     * de un vistazo; sin ninguna, no sale.
      *
      * @param Request            $request   the request ({@code tipo})
      * @param RoomRepository     $rooms     the rooms
      * @param MaterialRepository $materials the material
+     * @param list<Booking>      $mine      the person's upcoming bookings
      *
      * @return array{shown: list<Room|Material>, type: string, chips: array<string, array{label: string, count: int}>, total: int}
      */
-    private function catalogue(Request $request, RoomRepository $rooms, MaterialRepository $materials): array
+    private function catalogue(Request $request, RoomRepository $rooms, MaterialRepository $materials, array $mine): array
     {
         $groups = BookableCatalogue::groups($materials->findActive(), $rooms->findReservable());
 
-        $chips = ['todo' => ['label' => 'Todo', 'count' => array_sum(array_map(static fn (array $g): int => \count($g['items']), $groups))]];
+        $all = array_merge([], ...array_column($groups, 'items'));
+        $mineKeys = array_flip(array_map(static fn (Booking $b): string => self::keyOf($b->getRoom() ?? $b->getMaterial()), $mine));
+        $mineItems = array_values(array_filter($all, static fn (Room|Material $r): bool => isset($mineKeys[self::keyOf($r)])));
+
+        $chips = ['todo' => ['label' => 'Todo', 'count' => \count($all)]];
+        if ([] !== $mineItems) {
+            $chips['mias'] = ['label' => 'Mías', 'count' => \count($mineItems)];
+        }
         foreach ($groups as $key => $group) {
             $chips[$key] = ['label' => $group['label'], 'count' => \count($group['items'])];
         }
@@ -137,7 +148,11 @@ final class BookingController extends AbstractController
         }
 
         return [
-            'shown' => 'todo' === $type ? array_merge([], ...array_column($groups, 'items')) : $groups[$type]['items'],
+            'shown' => match ($type) {
+                'todo' => $all,
+                'mias' => $mineItems,
+                default => $groups[$type]['items'],
+            },
             'type' => $type,
             'chips' => $chips,
             'total' => $chips['todo']['count'],
@@ -326,7 +341,8 @@ final class BookingController extends AbstractController
         $periods = $timeSlots->lectiveTimesWithFallback($year);
         $slotIds = self::validSlots($periods['slots']);
 
-        $catalogue = $this->catalogue($request, $rooms, $materials);
+        $mine = $bookings->findUpcomingFor($user, new \DateTimeImmutable('today'));
+        $catalogue = $this->catalogue($request, $rooms, $materials, $mine);
 
         return $this->render('booking/week.html.twig', [
             'monday' => $monday,
@@ -338,7 +354,7 @@ final class BookingController extends AbstractController
             'hasCatalogue' => 0 < $catalogue['total'],
             'slotIds' => $slotIds,
             'slotTimes' => $periods['slots'],
-            'mine' => $bookings->findUpcomingFor($user, new \DateTimeImmutable('today')),
+            'mine' => $mine,
             'periodsBorrowedFrom' => $periods['borrowedFrom'],
             'groupNames' => self::knownGroups($schedule, $year),
         ]);
