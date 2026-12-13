@@ -117,7 +117,7 @@ final class BookingController extends AbstractController
      *
      * Los tipos son los que el centro maneja al hablar: los carros de portátiles (material con equipos
      * contados), las aulas de informática, el resto del material y el resto de espacios. Además, «Mías»
-     * ({@code mias}): las cosas en las que la persona tiene una reserva en los días que se ven, pasadas
+     * ({@code mias}): las cosas en las que la persona tiene una reserva suya (las fijas son de la serie, no suyas) en los días que se ven, pasadas
      * incluidas, para encontrar las suyas de un vistazo; si en esos días no tiene ninguna, no sale.
      *
      * @param Request            $request   the request ({@code tipo})
@@ -135,7 +135,7 @@ final class BookingController extends AbstractController
         $all = array_merge([], ...array_column($groups, 'items'));
         $mineKeys = array_flip(array_map(
             static fn (Booking $b): string => self::keyOf($b->getRoom() ?? $b->getMaterial()),
-            array_filter($inRange, static fn (Booking $b): bool => $b->isOwnedBy($user)),
+            array_filter($inRange, static fn (Booking $b): bool => null === $b->getSeries() && $b->isOwnedBy($user)),
         ));
         $mineItems = array_values(array_filter($all, static fn (Room|Material $r): bool => isset($mineKeys[self::keyOf($r)])));
 
@@ -490,7 +490,7 @@ final class BookingController extends AbstractController
             throw $this->createAccessDeniedException('Token CSRF inválido.');
         }
         if (!$booking->mayBeCancelledBy($user, $this->isGranted('ROLE_ADMIN'), new \DateTimeImmutable('today'))) {
-            throw $this->createAccessDeniedException('Esta reserva no es tuya.');
+            throw $this->createAccessDeniedException($booking->mayBeReleasedBy($user) ? 'Un día ya pasado solo lo anula un admin.' : 'Esta reserva no es tuya.');
         }
 
         $day = $booking->getDate();

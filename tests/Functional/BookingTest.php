@@ -653,6 +653,66 @@ final class BookingTest extends WebTestCase
         self::assertNotNull($this->em->getRepository(Booking::class)->find($id));
     }
 
+    /**
+     * Un día pasado es historia: quien reservó ya no ve Anular y el POST a mano da 403 con el motivo
+     * verdadero; un admin sí la ve y la anula.
+     */
+    public function testOnlyAnAdminCancelsABookingOfAPastDay(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $adminRole = (new Role())->setCode('direction')->setName('Dirección')->setAdmin(true);
+        $this->em->persist($adminRole);
+        $admin = $this->user('director@centro.test')->addAssignedRole($adminRole);
+        $radio = $this->material('Radio');
+        $this->em->flush();
+        $yesterday = (new \DateTimeImmutable('yesterday'))->format('Y-m-d');
+        $booking = Booking::forMaterial($owner, $radio, new \DateTimeImmutable($yesterday), 2, 'Podcast');
+        $this->em->persist($booking);
+        $this->em->flush();
+        $id = (int) $booking->getId();
+
+        $this->client->loginUser($owner);
+        $this->client->request('GET', '/reservas?fecha='.$yesterday);
+        self::assertSelectorNotExists('form[action$="/anular"]', 'lo pasado no se anula desde la rejilla');
+        $this->client->request('POST', '/reservas/'.$id.'/anular', ['_token' => 'malo']);
+        self::assertResponseStatusCodeSame(403);
+
+        $this->client->loginUser($admin);
+        $crawler = $this->client->request('GET', '/reservas?fecha='.$yesterday);
+        $token = (string) $crawler->filter('form[action$="/anular"] input[name="_token"]')->attr('value');
+        $this->client->request('POST', '/reservas/'.$id.'/anular', ['_token' => $token]);
+        self::assertResponseRedirects();
+
+        $this->em->clear();
+        self::assertNull($this->em->getRepository(Booking::class)->find($id));
+    }
+
+    /**
+     * «Mías» solo sale si hay una reserva suya en los días a la vista (pasadas incluidas) y deja solo esas
+     * filas; sin ninguna, el filtro pedido a mano cae a «Todo».
+     */
+    public function testTheMineChipFollowsTheDaysOnScreen(): void
+    {
+        $owner = $this->user('duena@centro.test');
+        $radio = $this->material('Radio');
+        $this->material('Cámara');
+        $this->em->flush();
+        $day = self::futureDay();
+        $this->em->persist(Booking::forMaterial($owner, $radio, new \DateTimeImmutable($day), 2, 'Podcast'));
+        $this->em->flush();
+
+        $this->client->loginUser($owner);
+        $this->client->request('GET', '/reservas?fecha='.$day.'&tipo=mias');
+        self::assertSelectorExists('.booking-chips a.is-active:contains("Mías")');
+        self::assertSelectorTextContains('body', 'Radio');
+        self::assertSelectorTextNotContains('table.bgrid', 'Cámara');
+
+        $other = (new \DateTimeImmutable($day))->modify('+1 day')->format('Y-m-d');
+        $this->client->request('GET', '/reservas?fecha='.$other.'&tipo=mias');
+        self::assertSelectorNotExists('.booking-chips a:contains("Mías")', 'sin reservas ese día no hay chip');
+        self::assertSelectorExists('.booking-chips a.is-active:contains("Todo")');
+    }
+
     /** Quien reservó puede mover su reserva a otra hora: la misma fila cambia, no se crea otra. */
     public function testTheOwnerMovesTheirBookingToAnotherHour(): void
     {
