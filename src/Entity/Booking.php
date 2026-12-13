@@ -270,6 +270,26 @@ class Booking implements Auditable
     }
 
     /**
+     * Whether the given person may cancel this booking today. A day that has already passed is history: only
+     * an admin may erase it. For everything else, an admin may cancel any booking and anyone else only the
+     * ones {@see mayBeReleasedBy()} allows.
+     *
+     * @param User               $user    the person asking
+     * @param bool               $isAdmin whether they are an admin
+     * @param \DateTimeInterface $today   the current day
+     *
+     * @return bool true when they may
+     */
+    public function mayBeCancelledBy(User $user, bool $isAdmin, \DateTimeInterface $today): bool
+    {
+        if ($isAdmin) {
+            return true;
+        }
+
+        return $this->date >= $today && $this->mayBeReleasedBy($user);
+    }
+
+    /**
      * What is booked, by name — the room's or the material's.
      *
      * @return string the name of the booked thing

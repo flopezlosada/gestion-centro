@@ -480,7 +480,8 @@ final class BookingController extends AbstractController
      *
      * Un día de una reserva FIJA se libera igual, y lo pueden hacer quien la tiene, la jefatura del
      * departamento que la tiene o quien la creó ({@see \App\Entity\RecurringBooking::mayBeReleasedBy()}). Se
-     * libera ese día y nada más: la serie sigue.
+     * libera ese día y nada más: la serie sigue. Un día ya pasado es historia: solo lo anula un admin
+     * ({@see Booking::mayBeCancelledBy()}).
      */
     #[Route('/{id}/anular', name: 'booking_delete', requirements: ['id' => '\d+'], methods: ['POST'])]
     public function delete(Booking $booking, Request $request, #[CurrentUser] User $user, EntityManagerInterface $entityManager): Response
@@ -488,7 +489,7 @@ final class BookingController extends AbstractController
         if (!$this->isCsrfTokenValid('booking_delete'.$booking->getId(), (string) $request->request->get('_token'))) {
             throw $this->createAccessDeniedException('Token CSRF inválido.');
         }
-        if (!$booking->mayBeReleasedBy($user) && !$this->isGranted('ROLE_ADMIN')) {
+        if (!$booking->mayBeCancelledBy($user, $this->isGranted('ROLE_ADMIN'), new \DateTimeImmutable('today'))) {
             throw $this->createAccessDeniedException('Esta reserva no es tuya.');
         }
 

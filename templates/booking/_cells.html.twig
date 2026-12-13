@@ -32,9 +32,9 @@
                 <span class="bcell__sub">{{ detail }}</span>
             {% endif %}
             {#- Anular: lo tuyo, liberar un día de una fija (su titular o su jefatura) o lo de otra persona
-                siendo admin. Editar: solo lo tuyo y puntual, y solo si no ha pasado. -#}
+                siendo admin; lo ya pasado, solo un admin. Editar: solo lo tuyo y puntual, y solo si no ha pasado. -#}
             {% set canEdit = c.state == 'mine' and b.date >= date('today') %}
-            {% set canRelease = b.mayBeReleasedBy(app.user) or is_granted('ROLE_ADMIN') %}
+            {% set canRelease = b.mayBeCancelledBy(app.user, is_granted('ROLE_ADMIN'), date('today')) %}
             {% if canEdit or canRelease %}
                 <span class="bcell__acts">
                     {% if canEdit %}<a class="bcell__act bcell__act--edit" href="{{ path('booking_edit', { id: b.id }) }}">Editar</a>{% endif %}
