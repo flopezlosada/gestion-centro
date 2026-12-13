@@ -909,8 +909,8 @@ final class BookingTest extends WebTestCase
         self::assertNull($stored->getGroupName());
     }
 
-    /** «Tus reservas» lista todo lo tuyo por venir, también lo de hoy, y la rejilla lo marca como tuyo. */
-    public function testYourUpcomingBookingsAreListedBelowAndMarkedInTheGrid(): void
+    /** «Tus reservas» va ANTES de la rejilla y lista todo lo tuyo por venir, también lo de hoy; la rejilla lo marca como tuyo. */
+    public function testYourUpcomingBookingsAreListedAboveTheGridAndMarkedInIt(): void
     {
         $teacher = $this->user('mias@centro.test');
         $radio = $this->material('Radio');
@@ -923,9 +923,19 @@ final class BookingTest extends WebTestCase
         $crawler = $this->client->request('GET', '/reservas?fecha='.self::futureDay());
 
         self::assertCount(1, $crawler->filter('.bcell--mine'));
-        $below = $crawler->filter('.booking-mine')->text();
-        self::assertStringContainsString('Al día siguiente', $below);
-        self::assertStringContainsString('El mismo día', $below);
+        $mine = $crawler->filter('.booking-mine')->text();
+        self::assertStringContainsString('Al día siguiente', $mine);
+        self::assertStringContainsString('El mismo día', $mine);
+        self::assertCount(0, $crawler->filter('.booking-grid ~ .booking-mine'), 'no debe quedar debajo de la rejilla');
+    }
+
+    /** Sin reservas por venir no sale el cuadro: un «no tienes ninguna» arriba del todo sería ruido. */
+    public function testWithNoUpcomingBookingsThereIsNoYourBookingsBox(): void
+    {
+        $this->client->loginUser($this->user('sinreservas@centro.test'));
+        $crawler = $this->client->request('GET', '/reservas?fecha='.self::futureDay());
+
+        self::assertCount(0, $crawler->filter('.booking-mine'));
     }
 
     /** Los chips de tipo separan carros, aulas de informática, otro material y otros espacios, y solo quitan filas. */

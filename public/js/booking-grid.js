@@ -4,7 +4,8 @@
  *  - marcar una celda de OTRA cosa u otro día desmarca las demás (una reserva es una cosa, un día, varias
  *    horas: el servidor lo exige igual, esto solo evita el aviso);
  *  - la barra se esconde hasta que hay algo marcado y dice qué se ha marcado;
- *  - un cuadro ocupado de la semana enseña qué es y de quién encima de la rejilla.
+ *  - un cuadro ocupado de la semana enseña qué es y de quién encima de la rejilla;
+ *  - el buscador quita las filas cuyo nombre no coincide, sin recargar (sin JavaScript no se ofrece).
  */
 (function () {
     'use strict';
@@ -127,5 +128,48 @@
                 box.addEventListener('change', closeInfo);
             });
         }
+
+        initFind();
     });
+
+    /** Un texto sin mayúsculas ni tildes, para que «camara» encuentre «Cámara». */
+    function plain(text) {
+        return text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+    }
+
+    /**
+     * El buscador por nombre: esconde las filas de la rejilla (día o semana) cuya primera celda, el nombre y
+     * dónde está, no contiene lo escrito. Solo QUITA filas, como los chips de tipo, y lo dice cuando no queda
+     * ninguna. Con las filas escondidas, las celdas marcadas siguen marcadas: se reserva lo que se marcó.
+     */
+    function initFind() {
+        var wrapper = document.querySelector('[data-booking-find]');
+        var rows = Array.prototype.slice.call(document.querySelectorAll('.bgrid tbody tr, .bweek tbody tr'));
+        if (!wrapper || !rows.length) {
+            return;
+        }
+        wrapper.hidden = false;
+        var input = wrapper.querySelector('input');
+        var names = rows.map(function (row) {
+            var head = row.querySelector('th');
+            return plain(head ? head.textContent : '');
+        });
+        var empty = document.createElement('p');
+        empty.className = 'help';
+        empty.hidden = true;
+        empty.setAttribute('role', 'status');
+        rows[0].closest('.booking-grid').insertAdjacentElement('beforebegin', empty);
+
+        input.addEventListener('input', function () {
+            var wanted = plain(input.value);
+            var shown = 0;
+            rows.forEach(function (row, i) {
+                var match = '' === wanted || names[i].indexOf(wanted) !== -1;
+                row.hidden = !match;
+                shown += match ? 1 : 0;
+            });
+            empty.hidden = shown > 0;
+            empty.textContent = 'Nada se llama «' + input.value.trim() + '». Prueba con otra palabra o quita el filtro de tipo.';
+        });
+    }
 })();

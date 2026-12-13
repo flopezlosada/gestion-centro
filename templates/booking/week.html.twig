@@ -17,6 +17,8 @@
 
     {{ include('booking/_tabs.html.twig', { active: 'semana' }) }}
 
+    {{ include('booking/_mine.html.twig') }}
+
     {% if not hasCatalogue %}
         <div class="card"><p class="muted">No hay nada que reservar todavía.</p></div>
     {% else %}
@@ -71,7 +73,6 @@
         {{ include('booking/_reserve_bar.html.twig', { view: 'semana' }) }}
     {% endif %}
 
-    {{ include('booking/_mine.html.twig') }}
 
     <script src="{{ asset_ver('/js/booking-grid.js') }}"></script>
 {% endblock %}

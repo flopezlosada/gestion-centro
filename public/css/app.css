@@ -6134,7 +6134,6 @@ details.lesson-edit > .lesson-form { padding: 20px 22px 22px; }
 .booking-tabs { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px; margin: 0 0 16px; background: var(--surface-sidebar); border-radius: 14px; width: fit-content; max-width: 100%; }
 .booking-tabs a { padding: 10px 14px; border: 1px solid transparent; border-radius: 12px; color: var(--text-muted); text-decoration: none; font-weight: 500; }
 .booking-tabs a:hover { background: var(--surface-sunken); color: var(--text); }
-.booking-tabs .booking-tabs__mine { margin-left: 8px; color: var(--accent-ink); background: var(--accent-weak); border-color: var(--accent-weak-border); }
 .booking-tabs a.is-active { background: var(--surface); border-color: var(--border); box-shadow: 0 1px 0 var(--border); color: var(--text); }
 
 /* «Cuándo y qué»: un solo cuadro con dos filas rotuladas. */
@@ -6251,8 +6250,13 @@ button.wcell { cursor: pointer; }
 .booking-bar .btn[hidden] { display: none; }
 .booking-grid ~ .booking-bar.is-floating, .booking-mine { scroll-margin-bottom: 160px; }
 
-.booking-mine { margin: 22px 0 140px; display: flex; flex-direction: column; gap: 10px; }
-.booking-mine h2 { margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 20px; }
+.booking-mine { margin: 0 0 16px; padding: 12px 16px; background: var(--surface-sidebar); border-radius: 14px; }
+.booking-mine summary { cursor: pointer; }
+.booking-mine h2 { display: inline; margin: 0; font-family: var(--font-display); font-weight: 500; font-size: 18px; }
+.booking-mine__list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; max-height: 280px; overflow-y: auto; }
+.booking-find { margin-left: auto; }
+.booking-find input { min-height: 40px; min-width: 220px; }
+.booking-find[hidden], .bgrid tr[hidden], .bweek tr[hidden] { display: none; }
 .booking-mine__row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
 .booking-mine__when { min-width: 150px; font-family: var(--font-mono); font-size: 12px; font-weight: 500; color: var(--success-text); text-decoration: none; }
 .booking-mine__row .muted { font-size: 13px; }

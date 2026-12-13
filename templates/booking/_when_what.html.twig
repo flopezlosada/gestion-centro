@@ -29,7 +29,13 @@
         </form>
     </div>
     <div class="booking-when__row">
-        <span class="booking-when__label">Qué</span>
+        <span class="booking-when__label">Filtrar</span>
         {{ include('booking/_type_chips.html.twig', { route: route, params: { fecha: focus } }) }}
+        {#- Sin JavaScript no hace nada y no se ofrece: booking-grid.js lo muestra. Quita filas al escribir,
+            sin recargar, igual que los chips pero por nombre. -#}
+        <div class="booking-find" data-booking-find hidden>
+            <label for="buscar-recurso" class="visually-hidden">Buscar un aula o material por nombre</label>
+            <input type="search" id="buscar-recurso" placeholder="Buscar aula o material…" autocomplete="off">
+        </div>
     </div>
 </section>
